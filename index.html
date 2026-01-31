@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -374,12 +373,6 @@ canvas { width: 100%; height: 100%; }
 .wheel-btn.primary { background: linear-gradient(135deg, var(--niq-blue), var(--niq-blue-2)); color: white; }
 .wheel-result { margin-top: 0.8rem; font-weight: 700; color: var(--niq-blue); font-size: 1.2rem; }
 
-.already-spun {
-  font-size: 1.1rem;
-  color: var(--niq-muted);
-  margin-top: 1rem;
-}
-
 @media (max-width: 1100px) {
   .app-layout { grid-template-columns: 220px 1fr; }
   .analytics-panel { display: none; }
@@ -541,7 +534,6 @@ canvas { width: 100%; height: 100%; }
 
     <button class="wheel-btn primary" id="spinBtn">SPIN WHEEL</button>
     <div class="wheel-result" id="result"></div>
-    <div class="already-spun" id="alreadySpun" style="display:none;">You have already claimed your reward!</div>
   </div>
 </div>
 
@@ -549,25 +541,21 @@ canvas { width: 100%; height: 100%; }
 const state = { ratings: {}, text: "" };
 let currentStep = 1;
 const totalSteps = 3;
-let hasSubmitted = false; // Track if survey has been submitted in this session
+let hasSubmittedThisSession = false; // Track submission in current session only
 
 const progressFill = document.getElementById('progressFill');
 const prevBtn = document.getElementById('prevBtn');
 const nextBtn = document.getElementById('nextBtn');
 
-/* ===== CHECK IF WHEEL ALREADY SPUN ===== */
-function hasSpunWheel() {
-  return localStorage.getItem('niq_wheel_spun') === 'true';
-}
+// Session-based tracking variable
+let wheelSpunThisSession = false;
 
-function markWheelAsSpun() {
-  localStorage.setItem('niq_wheel_spun', 'true');
-}
-
-/* ===== LOAD SAVED POINTS ON PAGE LOAD ===== */
+/* ===== RESET ON PAGE LOAD ===== */
 window.addEventListener('DOMContentLoaded', () => {
-  const savedPoints = localStorage.getItem('niq_points') || '0';
-  document.getElementById('metricPoints').textContent = savedPoints;
+  // Reset everything on page refresh
+  wheelSpunThisSession = false;
+  hasSubmittedThisSession = false;
+  document.getElementById('metricPoints').textContent = '0';
 });
 
 /* ===== CREATE ALL RATING SCALES ===== */
@@ -612,9 +600,9 @@ nextBtn.onclick = () => {
     showStep(currentStep);
   }
 
-  // Only open wheel on first submission
-  if (currentStep === totalSteps && !hasSubmitted) {
-    hasSubmitted = true;
+  // Only open wheel on first submission of this session
+  if (currentStep === totalSteps && !hasSubmittedThisSession) {
+    hasSubmittedThisSession = true;
     setTimeout(openWheel, 1200);
   }
 };
@@ -634,9 +622,6 @@ const canvas = document.getElementById('wheel');
 const ctx = canvas.getContext('2d');
 const spinBtn = document.getElementById('spinBtn');
 const resultBox = document.getElementById('result');
-const alreadySpunMsg = document.getElementById('alreadySpun');
-const wheelSubtitle = document.getElementById('wheelSubtitle');
-const wheelWrapper = document.getElementById('wheelWrapper');
 
 const items = [
   "150 Points", "650 Points", "350 Points", "450 Points",
@@ -648,6 +633,7 @@ const colors = ["#003a8f", "#f0f5ff", "#2c7be5", "#ffffff", "#002766", "#f0f5ff"
 let currentAngle = 0;
 let isSpinning = false;
 let lastTickIndex = -1;
+let currentPoints = 0; // Track points in current session
 
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -715,32 +701,11 @@ function drawWheel() {
 drawWheel();
 
 function openWheel() {
-  // Check if already spun
-  if (hasSpunWheel()) {
-    // Show already claimed message
-    wheelSubtitle.style.display = 'none';
-    wheelWrapper.style.opacity = '0.5';
-    spinBtn.style.display = 'none';
-    alreadySpunMsg.style.display = 'block';
-    
-    const savedPoints = localStorage.getItem('niq_points') || '0';
-    resultBox.textContent = `Your Total: ${savedPoints} Points`;
-    resultBox.style.display = 'block';
-  } else {
-    // Reset for new spin
-    wheelSubtitle.style.display = 'block';
-    wheelWrapper.style.opacity = '1';
-    spinBtn.style.display = 'inline-block';
-    spinBtn.disabled = false;
-    alreadySpunMsg.style.display = 'none';
-    resultBox.textContent = '';
-  }
-  
   wheelOverlay.classList.add('active');
 }
 
 spinBtn.addEventListener("click", () => {
-  if (isSpinning || hasSpunWheel()) return;
+  if (isSpinning || wheelSpunThisSession) return;
   if (audioCtx.state === 'suspended') audioCtx.resume();
 
   isSpinning = true;
@@ -774,6 +739,7 @@ spinBtn.addEventListener("click", () => {
 
 function finalize() {
   isSpinning = false;
+  wheelSpunThisSession = true; // Mark as spun for this session
 
   const slice = (2 * Math.PI) / items.length;
   const winningIndex = items.length - 1 - Math.floor(((currentAngle + Math.PI/2) % (Math.PI * 2)) / slice);
@@ -787,18 +753,13 @@ function finalize() {
     playWin();
   }
 
-  let totalPoints = parseInt(localStorage.getItem('niq_points') || '0');
-  totalPoints += earned;
-  localStorage.setItem('niq_points', totalPoints);
-  document.getElementById('metricPoints').textContent = totalPoints;
+  // Update points in current session only
+  currentPoints += earned;
+  document.getElementById('metricPoints').textContent = currentPoints;
 
-  // Mark wheel as spun (ONE TIME ONLY)
-  markWheelAsSpun();
-
-  // Hide spin button after first spin
+  // Hide spin button after spinning
   setTimeout(() => {
     spinBtn.style.display = 'none';
-    wheelSubtitle.textContent = 'Reward Claimed!';
   }, 2000);
 
   setTimeout(() => {
